@@ -4,6 +4,7 @@
 # Python toolbox and caches
 .venv/
 __pycache__/
+.pytest_cache/
 
 # Our local vector database
 chroma_db/
