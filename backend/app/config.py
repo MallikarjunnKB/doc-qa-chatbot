@@ -24,6 +24,7 @@ class Settings:
     embed_model: str = os.getenv("EMBED_MODEL", "embeddinggemma-2:740m")
     chroma_dir: Path = BASE_DIR / os.getenv("CHROMA_DIR", "chroma_db")
     data_dir: Path = BASE_DIR / "data"
+    top_k: int = int(os.getenv("TOP_K", "4"))
 
 
 # Create ONE shared Settings object. Other files do: from app.config import settings
