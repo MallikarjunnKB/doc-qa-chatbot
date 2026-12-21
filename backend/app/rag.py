@@ -52,6 +52,8 @@ def unique_sources(docs: list[Document]) -> list[Source]:
         if key not in seen:
             seen[key] = Source(file=meta["source"], page=meta["page"], section=meta["section"])
     return sorted(seen.values(), key=lambda s: (s.file, s.page))
+                 #Gets only the values from the dictionary, not the keys.
+                 #Sorts the Source objects: First by filename. Then by page number.
     
     
     

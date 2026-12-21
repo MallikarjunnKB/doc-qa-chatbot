@@ -132,10 +132,10 @@ Document(
 
 """
 LangChain maps these fields into Chroma:
-LangChain Document	Chroma field
-page_content	documents
-metadata	metadatas
-Generated ID	ids
+LangChain Document -> Chroma field
+page_content -> documents
+metadata -> metadatas
+Generated ID -> ids
 
 {
     "ids": [...],
