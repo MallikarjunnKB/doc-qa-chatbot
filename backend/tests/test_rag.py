@@ -1,5 +1,6 @@
 from langchain_core.documents import Document
 from app.rag import format_context, unique_sources
+from app import rag
 
 def make_doc(text, file, page, section):
     """A small helper so each test doesn't repeat the long Document(...) line."""
@@ -50,5 +51,19 @@ def test_unique_sources_keeps_same_page_from_different_files():
      result = unique_sources([doc1,doc2])
      
      assert len(result) == 2
+     
+def test_answer_question_without_hits_skips_the_model(monkeypatch):
+    monkeypatch.setattr(rag, "retrieve", lambda question: [])
+
+    def model_must_not_be_called():
+        raise AssertionError("the model was called, but there were no hits")
+
+    monkeypatch.setattr(rag, "get_llm", model_must_not_be_called)
+
+    answer = rag.answer_question("anything")
+
+    assert answer.found is False
+    assert answer.text == rag.NOT_FOUND
+    assert answer.sources == []
        
     

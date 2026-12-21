@@ -9,3 +9,5 @@ python3 -m app.llm.py
 python3 try_search.py what was the opd timings of ramesh rao
 
 pytest -v
+
+python3 ask.py "What are the visiting hours"

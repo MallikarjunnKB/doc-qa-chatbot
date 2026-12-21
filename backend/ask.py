@@ -1,0 +1,19 @@
+"""Ask a question from the terminal: python ask.py <your question>"""
+import sys
+from app.rag import answer_question, retrieve
+
+# Everything typed after the file name becomes the question.
+question = " ".join(sys.argv[1:]) or "What services does the hospital offer?"
+
+print(f"Question: {question}\n")
+
+hits = retrieve(question)
+for doc,score in hits:
+    print(f"distance={score:.3f} | page {doc.metadata['page']}")
+
+answer = answer_question(question)
+print(f"\n\Answer--> {answer.text}\n\n")
+
+for source in answer.sources:
+    print(f"Source: {source.file}, page {source.page} ({source.section})")
+    

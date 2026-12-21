@@ -2,22 +2,32 @@
 
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.documents import Document
+from langchain_core.output_parsers import StrOutputParser
+
 from app.config import settings
 from app.vectorstore import get_vectorstore
-from app.schemas import Source
+from app.schemas import Source, Answer
+from app.llm import get_llm
+
 
 NOT_FOUND = "I could not find this in the document."
 
 PROMPT = ChatPromptTemplate.from_messages(
     [
-        ("system", f"""Rules: 
-                      1. You answer questions about a document.
-                      2. use ONLY the context.
-                      3. Never use outside knowledge
-                      4. Keep answers short
-                      5. if the context has no answer reply exactly with: {NOT_FOUND}"""),
-        ("human","""Context: {context}
-          Question: {question}"""),
+        (
+            "system",
+            "\n".join(
+                [
+                    "You answer questions about a document.",
+                    "Rules:",
+                    "1. Use ONLY the context.",
+                    "2. Never use outside knowledge.",
+                    "3. Keep answers short.",
+                    f'4. If the context has no answer, reply exactly with: "{NOT_FOUND}"',
+                ]
+            ),
+        ),
+        ("human", "Context:\n{context}\n\nQuestion: {question}"),
     ]
 )
 
@@ -56,4 +66,26 @@ def unique_sources(docs: list[Document]) -> list[Source]:
                  #Sorts the Source objects: First by filename. Then by page number.
     
     
+def answer_question(question: str) -> Answer:
+    """The whole RAG flow for one question."""
+    hits = retrieve(question)
+    if not hits:
+        return Answer(
+            text = NOT_FOUND, 
+            sources = [],
+            found = False,
+        )
+
+    docs = [doc for doc,_score in hits]
     
+    parser = StrOutputParser()
+    rag_chain = PROMPT | get_llm() | parser
+    # send all chunks formatted to llm to get proper output (not unique_sources)
+    text = rag_chain.invoke({"context":format_context(docs), "question": question})
+    found = NOT_FOUND not in text
+    return Answer(
+        text = text,
+        # for citation ,to the user because they need to know where that information came from we use unique_sources
+        sources = unique_sources(docs) if found else [],
+        found = found,
+    )
