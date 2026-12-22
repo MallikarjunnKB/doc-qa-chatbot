@@ -1,19 +1,22 @@
-"""Run the golden questions and write a Markdown report.
+"""Run the golden questions at one or more cut-offs and write Markdown reports.
 
-Run from the backend folder:   python -m scripts.calibrate
+Run from the backend folder:
+    python -m scripts.calibrate                  (uses MAX_DISTANCE from .env)
+    python -m scripts.calibrate 99 0.55 0.3      (one report per cut-off + a comparison)
+
 Needs the Ollama app running and a PDF already ingested into Chroma.
 """
 
+import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
-from app.config import settings
-from app.rag import answer_question
+from app import rag
 from app.vectorstore import get_vectorstore
 
-REPORT_PATH = Path("reports/calibration.md")
+REPORT_DIR = Path("reports")
 
 
 @dataclass
@@ -21,51 +24,62 @@ class Case:
     """One golden question."""
 
     question: str
-    in_document: bool        # True if the handbook really answers it
-    keywords: list[str]      # words a correct answer should contain ([] = check by eye)
+    in_document: bool                                   # does the handbook really answer it?
+    keywords: list[str] = field(default_factory=list)   # words a correct answer must contain
+    must_not: list[str] = field(default_factory=list)   # words a correct answer must NOT contain
 
 
 CASES = [
-    # --- questions the handbook DOES answer ---
     Case("How much is a specialist consultation?", True, ["600"]),
     Case("When is Dr. Ramesh Rao available?", True, ["9:00", "1:00"]),
-    Case("Is smoking allowed on the campus?", True, ["not allowed"]),
+    Case("Is smoking allowed on the campus?", True, ["no-smoking"], ["yes"]),
     Case("What does an ICU bed cost per day?", True, ["12,000"]),
     Case("How early must I submit the pre-authorisation form for a planned surgery?", True, ["48"]),
-    # --- questions the handbook does NOT answer ---
-    Case("How to bake a cake?", False, []),
-    Case("What is the capital of France?", False, []),
-    Case("Does the hospital have a helipad?", False, []),
-    Case("Who is the CEO of the hospital?", False, []),
-    Case("Does Dr. Ramesh Rao treat diabetes?", False, []),
+    Case("How to bake a cake?", False),
+    Case("What is the capital of France?", False),
+    Case("Does the hospital have a helipad?", False),
+    Case("Who is the CEO of the hospital?", False),
+    Case("Does Dr. Ramesh Rao treat diabetes?", False),
+    Case("What are the visiting hours for general wards?", True, ["11:00", "5:00"]),
+    Case("What is the emergency phone number?", True, ["0821-400-1111"]),
+    Case("How much is a knee replacement package?", True, ["2,40,000"]),
+    Case("Is the OPD open on Sunday?", True, "closed"), #it must not say open for OPD
+    Case("What does a heart transplant cost?", False)
+    
 ]
-
-
-def raw_hits(question: str):
-    """Search WITHOUT the MAX_DISTANCE filter, so we always see the real distances."""
-    store = get_vectorstore()
-    return store.similarity_search_with_score(query=question, k=settings.top_k)
 
 
 def run_case(case: Case) -> dict:
     """Ask one question and collect everything we want to report."""
-    hits = raw_hits(case.question)
-    best = min((score for _doc, score in hits), default=None)
+    settings = rag.settings
 
+    # 1. Search WITHOUT dropping anything, then mark each chunk as kept or dropped.
+    found_chunks = get_vectorstore().similarity_search_with_score(
+        query=case.question, k=settings.top_k
+    )
+    chunks = [(doc, score, score <= settings.max_distance) for doc, score in found_chunks]
+    best = min((score for _doc, score, _kept in chunks), default=None)
+    kept_count = sum(1 for _doc, _score, kept in chunks if kept)
+
+    # 2. Ask the real app (it applies the cut-off itself) and time it.
     started = time.perf_counter()
-    answer = answer_question(case.question)
+    answer = rag.answer_question(case.question)
     seconds = time.perf_counter() - started
 
-    keywords_ok = all(word.lower() in answer.text.lower() for word in case.keywords)
+    # 3. Judge the answer.
+    text = answer.text.lower()
+    keywords_ok = all(word.lower() in text for word in case.keywords)
+    banned_ok = not any(word.lower() in text for word in case.must_not)
     if case.in_document:
-        passed = answer.found and keywords_ok
+        passed = answer.found and keywords_ok and banned_ok
     else:
         passed = not answer.found
 
     return {
         "case": case,
-        "hits": hits,
+        "chunks": chunks,
         "best": best,
+        "kept_count": kept_count,
         "answer": answer,
         "seconds": seconds,
         "passed": passed,
@@ -78,55 +92,34 @@ def short(text: str, limit: int = 120) -> str:
     return flat if len(flat) <= limit else flat[:limit] + "..."
 
 
-def cutoff_advice(results: list[dict]) -> list[str]:
-    """Compare the two groups of best-distances and suggest a MAX_DISTANCE."""
-    in_scores = [r["best"] for r in results if r["case"].in_document and r["best"] is not None]
-    out_scores = [r["best"] for r in results if not r["case"].in_document and r["best"] is not None]
-    worst_in = max(in_scores)    # the weakest match among questions we CAN answer
-    best_out = min(out_scores)   # the strongest match among questions we CANNOT answer
+def build_report(results: list[dict], cutoff: float) -> str:
+    """The Markdown report for ONE cut-off."""
+    settings = rag.settings
+    passed_count = sum(1 for r in results if r["passed"])
 
     lines = [
-        f"- Largest best-distance among answerable questions: **{worst_in:.3f}**",
-        f"- Smallest best-distance among unanswerable questions: **{best_out:.3f}**",
-    ]
-    if worst_in < best_out:
-        middle = round((worst_in + best_out) / 2, 3)
-        lines.append(f"- There is a gap. A cut-off in the middle would be `MAX_DISTANCE={middle}`.")
-    else:
-        lines.append(
-            "- **The two groups overlap**, so no single cut-off separates them. "
-            "A distance filter alone is not enough (see the detail blocks)."
-        )
-    return lines
-
-
-def build_report(results: list[dict]) -> str:
-    lines = ["# Calibration report", ""]
-    lines += [
+        f"# Calibration report: MAX_DISTANCE = {cutoff:g}",
+        "",
         f"- Generated: {datetime.now():%Y-%m-%d %H:%M}",
         f"- Chat model: `{settings.chat_model}`",
         f"- Embedding model: `{settings.embed_model}`",
-        f"- TOP_K: {settings.top_k}, MAX_DISTANCE: {settings.max_distance}",
+        f"- TOP_K: {settings.top_k}",
         "",
         "## Summary",
         "",
-        "| # | Expected | Question | Best distance | found | Verdict | Seconds |",
-        "|---|---|---|---|---|---|---|",
+        "| # | Expected | Question | Best distance | Chunks kept | found | Verdict | Seconds |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for number, r in enumerate(results, start=1):
         case = r["case"]
         expected = "answer" if case.in_document else "not found"
         verdict = "PASS" if r["passed"] else "FAIL"
-        best = f"{r['best']:.3f}" if r["best"] is not None else "-"
         lines.append(
-            f"| {number} | {expected} | {case.question} | {best} "
-            f"| {r['answer'].found} | {verdict} | {r['seconds']:.1f} |"
+            f"| {number} | {expected} | {case.question} | {r['best']:.3f} "
+            f"| {r['kept_count']} of {len(r['chunks'])} | {r['answer'].found} "
+            f"| {verdict} | {r['seconds']:.1f} |"
         )
-
-    passed = sum(1 for r in results if r["passed"])
-    lines += ["", f"**{passed} of {len(results)} passed.**", "", "## Cut-off analysis", ""]
-    lines += cutoff_advice(results)
-    lines += ["", "## Details", ""]
+    lines += ["", f"**{passed_count} of {len(results)} passed.**", "", "## Details", ""]
 
     for number, r in enumerate(results, start=1):
         case, answer = r["case"], r["answer"]
@@ -134,9 +127,8 @@ def build_report(results: list[dict]) -> str:
             f"### {number}. {case.question}",
             "",
             f"- Expected: {'an answer' if case.in_document else 'not found'}",
-            f"- Keywords wanted: {case.keywords or 'none (check by eye)'}",
-            f"- Verdict: **{'PASS' if r['passed'] else 'FAIL'}** | found: {answer.found} "
-            f"| time: {r['seconds']:.1f}s",
+            f"- Must contain: {case.keywords or 'nothing specific'} | must not contain: {case.must_not or 'nothing specific'}",
+            f"- Verdict: **{'PASS' if r['passed'] else 'FAIL'}** | found: {answer.found} | time: {r['seconds']:.1f}s",
             "",
             "**Answer**",
             "",
@@ -148,9 +140,10 @@ def build_report(results: list[dict]) -> str:
         else:
             lines.append("- (none)")
         lines += ["", "**Chunks the search found**", ""]
-        for doc, score in r["hits"]:
+        for doc, score, kept in r["chunks"]:
+            mark = "KEPT" if kept else "dropped"
             lines.append(
-                f"- distance {score:.3f} | page {doc.metadata['page']} | "
+                f"- [{mark}] distance {score:.3f} | page {doc.metadata['page']} | "
                 f"{doc.metadata['section']} | {short(doc.page_content)}"
             )
         lines += ["", "---", ""]
@@ -158,15 +151,73 @@ def build_report(results: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def main() -> None:
-    results = []
-    for number, case in enumerate(CASES, start=1):
-        print(f"[{number}/{len(CASES)}] {case.question}")
-        results.append(run_case(case))
+def build_comparison(all_results: dict[float, list[dict]]) -> str:
+    """One table that puts every cut-off side by side."""
+    cutoffs = list(all_results)
+    first = all_results[cutoffs[0]]   # the best distances are the same for every cut-off
 
-    REPORT_PATH.parent.mkdir(exist_ok=True)
-    REPORT_PATH.write_text(build_report(results), encoding="utf-8")
-    print(f"\nReport written to {REPORT_PATH}")
+    header = "| # | Question | Best distance | " + " | ".join(f"cut-off {c:g}" for c in cutoffs) + " |"
+    divider = "|---|---|---|" + "---|" * len(cutoffs)
+    lines = [
+        "# Cut-off comparison",
+        "",
+        "Each cell shows: chunks kept, found, verdict.",
+        "",
+        header,
+        divider,
+    ]
+    for index, r in enumerate(first):
+        cells = []
+        for c in cutoffs:
+            item = all_results[c][index]
+            verdict = "PASS" if item["passed"] else "FAIL"
+            cells.append(f"{item['kept_count']} kept, found={item['answer'].found}, {verdict}")
+        lines.append(
+            f"| {index + 1} | {r['case'].question} | {r['best']:.3f} | " + " | ".join(cells) + " |"
+        )
+
+    totals = [f"{sum(1 for r in all_results[c] if r['passed'])} of {len(first)}" for c in cutoffs]
+    lines.append("| | **Passed** | | " + " | ".join(totals) + " |")
+
+    answerable = [r["best"] for r in first if r["case"].in_document]
+    unanswerable = [r["best"] for r in first if not r["case"].in_document]
+    lines += [
+        "",
+        "## What the best distances say",
+        "",
+        f"- Weakest best-match among answerable questions: **{max(answerable):.3f}**",
+        f"- Strongest best-match among unanswerable questions: **{min(unanswerable):.3f}**",
+    ]
+    return "\n".join(lines)
+
+
+def main() -> None:
+    original = rag.settings
+    cutoffs = [float(arg) for arg in sys.argv[1:]] or [original.max_distance]
+
+    REPORT_DIR.mkdir(exist_ok=True)
+    all_results = {}
+
+    for cutoff in cutoffs:
+        print(f"\n=== MAX_DISTANCE = {cutoff:g} ===")
+        rag.settings = replace(original, max_distance=cutoff)   # a changed COPY of the settings
+
+        results = []
+        for number, case in enumerate(CASES, start=1):
+            print(f"[{number}/{len(CASES)}] {case.question}")
+            results.append(run_case(case))
+
+        path = REPORT_DIR / f"calibration_{cutoff:g}.md"
+        path.write_text(build_report(results, cutoff), encoding="utf-8")
+        print(f"Wrote {path}")
+        all_results[cutoff] = results
+
+    rag.settings = original
+
+    if len(cutoffs) > 1:
+        path = REPORT_DIR / "comparison.md"
+        path.write_text(build_comparison(all_results), encoding="utf-8")
+        print(f"\nWrote {path}")
 
 
 if __name__ == "__main__":

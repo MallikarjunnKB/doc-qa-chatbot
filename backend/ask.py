@@ -12,7 +12,7 @@ for doc,score in hits:
     print(f"distance={score:.3f} | page {doc.metadata['page']}")
 
 answer = answer_question(question)
-print(f"\n\Answer--> {answer.text}\n\n")
+print(f"\nAnswer--> {answer.text}\n\n")
 
 for source in answer.sources:
     print(f"Source: {source.file}, page {source.page} ({source.section})")

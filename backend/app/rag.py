@@ -22,7 +22,7 @@ PROMPT = ChatPromptTemplate.from_messages(
                     "Rules:",
                     "1. Use ONLY the context.",
                     "2. Never use outside knowledge.",
-                    "3. Keep answers short.",
+                    "3. Give complete answers including day, time, price and numbers the context provides wherever needed.",
                     f'4. If the context has no answer, reply exactly with: "{NOT_FOUND}"',
                 ]
             ),

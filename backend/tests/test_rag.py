@@ -1,4 +1,5 @@
 from langchain_core.documents import Document
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from app.rag import format_context, unique_sources
 from app import rag
 
@@ -66,4 +67,14 @@ def test_answer_question_without_hits_skips_the_model(monkeypatch):
     assert answer.text == rag.NOT_FOUND
     assert answer.sources == []
        
+def test_answer_question_not_found_reply_drops_sources(monkeypatch):
+    doc = make_doc("Visiting is 4 to 6 pm.", "h.pdf", 4, "Visitors")
+    monkeypatch.setattr(rag, "retrieve", lambda question: [(doc, 0.5)])
     
+    monkeypatch.setattr(rag, "get_llm", lambda: FakeListChatModel(responses=[rag.NOT_FOUND]))
+        
+    answer = rag.answer_question("anything")
+    
+    assert answer.found is False
+    assert answer.text == rag.NOT_FOUND
+    assert answer.sources == []
