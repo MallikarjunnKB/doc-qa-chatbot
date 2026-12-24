@@ -15,6 +15,7 @@ from pathlib import Path
 
 from app import rag
 from app.vectorstore import get_vectorstore
+from app import graph
 
 REPORT_DIR = Path("reports")
 
@@ -43,13 +44,13 @@ CASES = [
     Case("What are the visiting hours for general wards?", True, ["11:00", "5:00"]),
     Case("What is the emergency phone number?", True, ["0821-400-1111"]),
     Case("How much is a knee replacement package?", True, ["2,40,000"]),
-    Case("Is the OPD open on Sunday?", True, "closed"), #it must not say open for OPD
+    Case("Is the OPD open on Sunday?", True, ["closed"]),#it must not say open for OPD
     Case("What does a heart transplant cost?", False)
     
 ]
 
 
-def run_case(case: Case) -> dict:
+def run_case(case: Case, answer_fn) -> dict:
     """Ask one question and collect everything we want to report."""
     settings = rag.settings
 
@@ -63,7 +64,7 @@ def run_case(case: Case) -> dict:
 
     # 2. Ask the real app (it applies the cut-off itself) and time it.
     started = time.perf_counter()
-    answer = rag.answer_question(case.question)
+    answer = answer_fn(case.question)
     seconds = time.perf_counter() - started
 
     # 3. Judge the answer.
@@ -193,6 +194,23 @@ def build_comparison(all_results: dict[float, list[dict]]) -> str:
 
 def main() -> None:
     original = rag.settings
+
+    # Check whether the user supplied --graph
+    use_graph = "--graph" in sys.argv
+
+    # Remove --graph so float() doesn't try to parse it
+    if use_graph:
+        sys.argv.remove("--graph")
+
+    # Select which RAG implementation to test
+    if use_graph:
+        answer_fn = graph.answer_with_graph
+        print("Using LangGraph")
+    else:
+        answer_fn = rag.answer_question
+        print("Using normal RAG")
+
+    # Read cut-offs from command line, or use .env setting
     cutoffs = [float(arg) for arg in sys.argv[1:]] or [original.max_distance]
 
     REPORT_DIR.mkdir(exist_ok=True)
@@ -200,23 +218,31 @@ def main() -> None:
 
     for cutoff in cutoffs:
         print(f"\n=== MAX_DISTANCE = {cutoff:g} ===")
-        rag.settings = replace(original, max_distance=cutoff)   # a changed COPY of the settings
+
+        # Create a copy of settings with the new cutoff
+        rag.settings = replace(original, max_distance=cutoff)
 
         results = []
+
         for number, case in enumerate(CASES, start=1):
             print(f"[{number}/{len(CASES)}] {case.question}")
-            results.append(run_case(case))
+
+            results.append(run_case(case, answer_fn))
 
         path = REPORT_DIR / f"calibration_{cutoff:g}.md"
         path.write_text(build_report(results, cutoff), encoding="utf-8")
+
         print(f"Wrote {path}")
+
         all_results[cutoff] = results
 
+    # Restore original settings
     rag.settings = original
 
     if len(cutoffs) > 1:
         path = REPORT_DIR / "comparison.md"
         path.write_text(build_comparison(all_results), encoding="utf-8")
+
         print(f"\nWrote {path}")
 
 

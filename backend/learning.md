@@ -16,10 +16,32 @@ Runs privately on my Mac (Ollama + Chroma). Later the same code switches to the 
 
 ```
 INGEST (once per PDF)    PDF -> Docling chunks -> embeddings (768 numbers each) -> Chroma
-ANSWER (every question)  question -> embedding -> nearest chunks -> cut-off filter
-                         -> none left?  "not found" (model never called)
-                         -> else prompt + chunks -> chat model -> answer + sources
+
+ANSWER (LangGraph)       START -> retrieve_node -> route_after_retrieve
+                                    found   -> generate_node   -> END
+                                    missing -> not_found_node  -> END
+   retrieve_node    search Chroma, keep chunks at or below MAX_DISTANCE
+   generate_node    prompt + chunks -> chat model -> answer, found flag, sources
+   not_found_node   fixed "not found" answer, model never called
 ```
+
+## Roadmap
+
+| # | Lesson | Status |
+|---|---|---|
+| 1 | Skeleton (folders, venv, config, .env) | Done |
+| 2 | Ingestion (Docling, Chroma) | Done |
+| 3 | Answering (prompt, cut-off, sources, tests) | Done |
+| 4 | LangGraph | Done |
+| 5 | FastAPI (health, ask, upload, errors, API tests) | Next |
+| 6 | Streaming answers | Planned |
+| 7 | React chat UI | Planned |
+| 8 | Cloud switch (Bedrock, Pinecone) | Planned |
+| 9 | Quality (reranker, hybrid search, bigger golden set, safety) | Planned |
+| 10 | Ship (deploy, README, demo video) | Planned |
+
+Gap to build later: no conversation memory. "and on Saturday" has nothing to refer to.
+Fix: a LangGraph node that rewrites a follow-up into a standalone question before searching.
 
 ## Files and what each one does
 
@@ -30,10 +52,12 @@ ANSWER (every question)  question -> embedding -> nearest chunks -> cut-off filt
 | `app/llm.py` | builds the chat model |
 | `app/vectorstore.py` | opens the Chroma database |
 | `app/ingestion.py` | PDF to chunks to Chroma, with `clean_metadata` |
-| `app/schemas.py` | `Source` and `Answer` boxes |
-| `app/rag.py` | prompt, `retrieve`, `format_context`, `unique_sources`, `answer_question` |
+| `app/schemas.py` | `Source` and `Answer` boxes (Pydantic) |
+| `app/rag.py` | prompt, `retrieve`, `format_context`, `unique_sources`, `generate_answer`, `answer_question` (the baseline) |
+| `app/graph.py` | the LangGraph: state, nodes, router, `answer_with_graph` |
 | `ask.py` | ask one question from the terminal |
-| `scripts/calibrate.py` | runs the golden questions at one or more cut-offs, writes reports |
+| `scripts/calibrate.py` | runs the golden questions at one or more cut-offs, `--graph` tests the graph |
+| `scripts/hello_graph.py`, `choose_graph.py` | toy graphs I wrote to learn LangGraph |
 | `tests/test_rag.py` | automated tests |
 
 ## Decisions I made (and why)
@@ -47,6 +71,9 @@ ANSWER (every question)  question -> embedding -> nearest chunks -> cut-off filt
 | Pydantic for `Source`/`Answer` | they become the JSON the API sends to React |
 | Our code attaches sources, not the model | small models invent page numbers |
 | `MAX_DISTANCE=0.5` | a compromise from measured data (see Lesson 3) |
+| LangGraph for the flow | new steps (rewrite question, rerank, retry) become nodes, not edits to one big function |
+| `answer_question` kept next to the graph | it is the baseline I compare the graph against |
+| `graph.py` imports `rag.py`, never the reverse | the other direction is a circular import, which Python refuses to run |
 
 ---
 
@@ -177,13 +204,66 @@ chunks become vectors, vectors are stored in Chroma with labels (source, page, p
 
 ---
 
-## Lesson 4: LangGraph (in progress)
+## Lesson 4: LangGraph (Dec 2026)
 
-**What I am building**
-The same flow as a graph: retrieve, then decide, then either not_found or generate.
+**What I built**
+The same RAG flow as a graph (`app/graph.py`): a state, three nodes, a router that chooses a path,
+and `answer_with_graph`. Two toy graphs first (`hello_graph.py`, `choose_graph.py`).
+`calibrate.py` got a `--graph` flag so I can test either version with the same 15 questions.
 
 **What I understand now**
-- (fill in after Task 1: state, nodes, edges, compile, invoke)
+- State is a shared notebook (a TypedDict, which is a dictionary with named keys).
+- A node is a normal function. It gets the whole state and returns ONLY the slots it changes.
+  LangGraph merges that into the notebook.
+- An edge is an arrow. `START` and `END` are the entrance and exit.
+- `compile()` locks the design. `invoke({...})` runs it with a starting state and returns the final
+  state, which still contains slots no node touched (like `question`).
+- A conditional edge has three parts: a router function that returns a LABEL, a path map that turns
+  the label into a node NAME, and the nodes. The router only reads the state, it does no work.
+- Node labels are the strings I gave to `add_node`. Edges must use those labels.
+- Patch where a name is used. `from app.rag import retrieve` copies the name into the other
+  module. Calling `rag.retrieve(...)` through the module looks it up at call time.
+- Fake what a function CALLS, never the function under test.
+- A refactor is finished when I can prove nothing changed. My proof is the same 15 questions.
+
+**What broke, and what I changed**
+1. `add_node("generate_node", "generate_node")`: I passed a string where the function belongs.
+2. The path map held functions, but it must hold node names (strings).
+3. `build_graph()` had no `return`, so it gave back `None`. A tiny test (`build_graph() is not None`)
+   would have caught it in one second.
+4. My test replaced the function it was testing (`monkeypatch.setattr(graph, "retrieve_node", ...)`),
+   so it tested my fake, not my code. I also wrote `is` instead of `==`, and compared a list with
+   the dictionary a node really returns.
+5. A router label that is not in the path map gives `KeyError: 'nothing'`. A misspelled state key
+   fails silently and produces a wrong result. That second kind is the dangerous one.
+6. Debug prints left inside `graph.py` printed a diagram every time anything imported the file.
+7. In `calibrate.py` I wrote `"closed"` instead of `["closed"]`. Looping over text gives one letter
+   at a time, so that case passed whatever the answer said.
+8. Did not make `answer_question` call the graph, because that would be a circular import.
+
+**Numbers I can quote**
+- 15 of 15 pass in both versions, same found flags, same sources.
+- The only text difference was one word ("document" vs "context") although temperature is 0.
+  So an exact model sentence must never be an assertion. Check for key facts instead.
+- The first question of each run is slower because Ollama loads the model into memory.
+
+**Known limits**
+- The graph gives users nothing new yet. It is the structure for rewriting questions, reranking,
+  retrying and memory.
+- Still no conversation memory.
+
+**Questions I still have**
+- What exactly changes in a streamed answer when the model call is inside a node?
+
+---
+
+## Lesson 5: FastAPI backend (in progress)
+
+**What I am building**
+A web API around the graph: `/health`, `/ask`, upload and list documents, proper errors.
+
+**What I understand now**
+- (fill in after Task 1: endpoint, decorator, GET vs POST, the /docs page)
 
 **What broke, and what I changed**
 - (fill in as it happens)
@@ -227,3 +307,9 @@ The same flow as a graph: retrieve, then decide, then either not_found or genera
 | Overfitting | tuning so much to the test questions that new questions do worse |
 | Traceback | the trail of an error. Read the last line first |
 | Refactor | change code structure without changing what it does |
+| State | the shared notebook that travels through a LangGraph |
+| Node | a function in the graph. Returns only the slots it changes |
+| Edge | an arrow between nodes. A conditional edge chooses between several |
+| Router | a function that reads the state and returns a label, it does no work |
+| Circular import | two files importing each other, which Python refuses to run |
+| Monkeypatch | temporarily replace a function during one test |

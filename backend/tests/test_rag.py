@@ -2,6 +2,7 @@ from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from app.rag import format_context, unique_sources
 from app import rag
+from app import graph
 
 def make_doc(text, file, page, section):
     """A small helper so each test doesn't repeat the long Document(...) line."""
@@ -78,3 +79,30 @@ def test_answer_question_not_found_reply_drops_sources(monkeypatch):
     assert answer.found is False
     assert answer.text == rag.NOT_FOUND
     assert answer.sources == []
+    
+
+def test_retrieve_node_puts_hits_in_state(monkeypatch):
+    doc = make_doc("Visiting is 4 to 6 pm.", "h.pdf", 4, "Visitors")
+    monkeypatch.setattr(rag, "retrieve", lambda question: [(doc, 0.1)])
+    
+    result = graph.retrieve_node({"question": "what are the visiting hours"})
+    assert result == {"hits": [(doc, 0.1)]}
+
+
+def test_route_after_retrieve():
+    assert graph.route_after_retrieve({"hits": []}) == "missing"
+    assert graph.route_after_retrieve({"hits": [("doc", 0.1)]}) == "found"
+
+def test_build_graph_compiles():
+    assert graph.build_graph() is not None
+    
+def test_answer_with_graph_skips_model_when_nothing_found(monkeypatch):
+    monkeypatch.setattr(rag, "retrieve", lambda question: [])
+
+    def model_must_not_be_called():
+        raise AssertionError("the model was called, but there were no hits")
+
+    monkeypatch.setattr(rag, "get_llm", model_must_not_be_called)
+
+    # TODO: call graph.answer_with_graph("anything")
+    # TODO: assert found is False, text == rag.NOT_FOUND, sources == []

@@ -64,7 +64,14 @@ def unique_sources(docs: list[Document]) -> list[Source]:
     return sorted(seen.values(), key=lambda s: (s.file, s.page))
                  #Gets only the values from the dictionary, not the keys.
                  #Sorts the Source objects: First by filename. Then by page number.
-    
+ 
+def generate_answer(question: str, docs: list[Document]) -> str:
+    """Ask the model to answer from these chunks. Returns the model's text."""
+    parser = StrOutputParser()
+    rag_chain = PROMPT | get_llm() | parser
+    # send all chunks formatted to llm to get proper output (not unique_sources)
+    result = rag_chain.invoke({"context":format_context(docs), "question": question})
+    return result
     
 def answer_question(question: str) -> Answer:
     """The whole RAG flow for one question."""
@@ -78,10 +85,7 @@ def answer_question(question: str) -> Answer:
 
     docs = [doc for doc,_score in hits]
     
-    parser = StrOutputParser()
-    rag_chain = PROMPT | get_llm() | parser
-    # send all chunks formatted to llm to get proper output (not unique_sources)
-    text = rag_chain.invoke({"context":format_context(docs), "question": question})
+    text = generate_answer(question, docs)
     found = NOT_FOUND not in text
     return Answer(
         text = text,

@@ -1,5 +1,13 @@
 """A toy graph that chooses a path, shaped like the real RAG flow."""
 
+"""
+START → search → anything found? ─ yes ─► generate ─► END
+                       │
+                       no
+                       ▼
+                   not_found ─► END
+"""
+
 from typing import TypedDict, Literal
 from langgraph.graph import START, END, StateGraph
 
