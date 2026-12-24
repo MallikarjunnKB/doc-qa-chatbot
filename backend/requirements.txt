@@ -4,3 +4,5 @@ langchain-chroma
 langchain-docling
 docling
 python-dotenv
+
+langgraph
