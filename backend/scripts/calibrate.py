@@ -13,9 +13,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
-from app import rag
-from app.vectorstore import get_vectorstore
-from app import graph
+from app.core import rag
+from app.core.vectorstore import get_vectorstore
+from app.core import graph
 
 REPORT_DIR = Path("reports")
 

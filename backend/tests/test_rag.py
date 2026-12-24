@@ -1,8 +1,8 @@
 from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
-from app.rag import format_context, unique_sources
-from app import rag
-from app import graph
+from app.core.rag import format_context, unique_sources
+from app.core import rag
+from app.core import graph
 
 def make_doc(text, file, page, section):
     """A small helper so each test doesn't repeat the long Document(...) line."""

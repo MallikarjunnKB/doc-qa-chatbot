@@ -1,7 +1,7 @@
 """Ask a question from the terminal: python ask.py <your question>"""
 import sys
-from app.rag import answer_question, retrieve
-from app.graph import answer_with_graph
+from app.core.rag import answer_question, retrieve
+from app.core.graph import answer_with_graph
 
 # Everything typed after the file name becomes the question.
 question = " ".join(sys.argv[1:]) or "What services does the hospital offer?"

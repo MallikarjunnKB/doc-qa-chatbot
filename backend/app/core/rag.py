@@ -5,9 +5,9 @@ from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 
 from app.config import settings
-from app.vectorstore import get_vectorstore
-from app.schemas import Source, Answer
-from app.llm import get_llm
+from app.core.vectorstore import get_vectorstore
+from app.core.schemas import Source, Answer
+from app.core.llm import get_llm
 
 
 NOT_FOUND = "I could not find this in the document."

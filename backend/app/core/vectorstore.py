@@ -2,7 +2,7 @@
 
 from langchain_chroma import Chroma
 from app.config import settings
-from app.embeddings import get_embeddings
+from app.core.embeddings import get_embeddings
 
 COLLECTION_NAME = "documents"
 

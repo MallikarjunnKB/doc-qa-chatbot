@@ -7,7 +7,7 @@ from langchain_core.documents import Document
 from langchain_docling import DoclingLoader
 from langchain_docling.loader import ExportType
 from docling.chunking import HybridChunker
-from app.vectorstore import get_vectorstore
+from app.core.vectorstore import get_vectorstore
 
 def clean_metadata(chunk: Document, file_name: str) -> dict:
     """Dig the useful labels out of Docling's nested metadata and flatten them."""

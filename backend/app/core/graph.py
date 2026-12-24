@@ -12,8 +12,8 @@ START → retrieve_node → (any hits?) ─ yes ─► generate_node ─► END
 from typing import TypedDict, Literal
 from langgraph.graph import START, END, StateGraph
 from langchain_core.documents import Document
-from app.schemas import Source, Answer
-from app import rag
+from app.core.schemas import Source, Answer
+from app.core import rag
 
 
 

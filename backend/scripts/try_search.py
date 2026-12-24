@@ -1,7 +1,7 @@
 """Quick test: ask a question and see which chunks the database finds."""
 
 import sys
-from app.vectorstore import get_vectorstore
+from app.core.vectorstore import get_vectorstore
 from app.config import settings
 
 # Everything typed after the file name becomes the question.
