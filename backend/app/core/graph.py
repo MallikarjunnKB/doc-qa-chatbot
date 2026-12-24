@@ -84,8 +84,8 @@ def answer_with_graph(question: str) -> Answer:
     
     output = Answer(
         text = state["answer"],
-        sources=state["sources"],
-        found=state["found"],
+        sources = state["sources"],
+        found = state["found"],
     )
     #print(f"output==> {output}")
     

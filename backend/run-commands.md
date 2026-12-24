@@ -23,3 +23,7 @@ cp reports/calibration_0.5.md reports/graph_0.5.md
 
 # 3. Compare
 diff reports/baseline_normal.md reports/graph_0.5.md
+
+#fastapi
+fastapi dev app/main.py
+uvicorn app.main:app --reload

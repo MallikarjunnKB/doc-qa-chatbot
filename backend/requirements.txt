@@ -6,3 +6,4 @@ docling
 python-dotenv
 
 langgraph
+fastapi[standard]
