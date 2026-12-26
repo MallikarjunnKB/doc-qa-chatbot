@@ -27,3 +27,10 @@ diff reports/baseline_normal.md reports/graph_0.5.md
 #fastapi
 fastapi dev app/main.py
 uvicorn app.main:app --reload
+
+to find out what kind of exception it is :
+try:
+    the_thing_that_fails()
+except Exception as error:
+    print("CLASS:", type(error).__name__)     # just the name, e.g. ConnectionError
+    print("MESSAGE:", error)

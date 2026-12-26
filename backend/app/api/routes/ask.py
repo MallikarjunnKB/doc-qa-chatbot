@@ -1,15 +1,22 @@
 """The ask endpoint."""
 
-from fastapi import APIRouter
+import logging
+from fastapi import APIRouter, HTTPException
 from app.core.graph import answer_with_graph
 from app.api.schemas import AskRequest, AskResponse, SourceOut
 
 router = APIRouter(prefix="/api/v1")
 
+logger = logging.getLogger(__name__)
 
 @router.post("/ask", response_model=AskResponse)
 def ask(request: AskRequest) -> AskResponse:
-    answer = answer_with_graph(request.question)
+    try:
+        answer = answer_with_graph(request.question)
+    except ConnectionError:
+            logger.exception("Model backend unreachable")
+            raise HTTPException(status_code=503, detail="The answer service is unavailable. Please try again shortly.")
+    
     return AskResponse(
         answer=answer.text,
         found=answer.found,
@@ -22,4 +29,4 @@ def ask(request: AskRequest) -> AskResponse:
             for source in answer.sources
         ]
     )
-   
+    

@@ -1,9 +1,10 @@
 """Shapes of the data sent over the web."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ConfigDict
 
 class AskRequest(BaseModel):
-    question: str
+    model_config = ConfigDict(str_strip_whitespace=True)
+    question: str = Field(min_length=1, max_length=500)
 
 
 class SourceOut(BaseModel):
@@ -15,3 +16,4 @@ class AskResponse(BaseModel):
     answer: str
     found: bool
     sources: list[SourceOut]
+    
