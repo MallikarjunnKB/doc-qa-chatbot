@@ -3,13 +3,14 @@
 import sys
 import json
 from pathlib import Path
+import uuid
 from langchain_core.documents import Document
 from langchain_docling import DoclingLoader
 from langchain_docling.loader import ExportType
 from docling.chunking import HybridChunker
 from app.core.vectorstore import get_vectorstore
 
-def clean_metadata(chunk: Document, file_name: str) -> dict:
+def clean_metadata(chunk: Document, file_name: str, doc_id: str) -> dict:
     """Dig the useful labels out of Docling's nested metadata and flatten them."""
     #print(f"chunk --> {chunk}")
     dl_meta = chunk.metadata.get("dl_meta", {})
@@ -33,9 +34,10 @@ def clean_metadata(chunk: Document, file_name: str) -> dict:
         "page": pages[0] if pages else 0,
         "pages": ", ".join(str(p) for p in pages),
         "section": " > ".join(headings),
+        "doc_id": doc_id
     }
 
-def load_and_chunk_pdf(pdf_path: Path) -> list[Document]:
+def load_and_chunk_pdf(pdf_path: Path, doc_id: str, display_name: str) -> list[Document]:
     """Steps 1 and 2 - LOAD and SPLIT: Docling reads the PDF and returns ready-made chunks."""
     print(f"pdf_path {pdf_path}")
     loader = DoclingLoader(
@@ -51,43 +53,42 @@ def load_and_chunk_pdf(pdf_path: Path) -> list[Document]:
     for chunk in raw_chunks:
         if not chunk.page_content.strip():
             continue
-        chunk.metadata = clean_metadata(chunk=chunk, file_name=pdf_path.name)
+        chunk.metadata = clean_metadata(chunk=chunk, file_name=display_name, doc_id=doc_id)
         chunks.append(chunk)
     return chunks
 
-def ingest_pdf(pdf_path: Path) -> int:
+def ingest_pdf(pdf_path: Path, display_name:str = None) -> tuple[str,int]:
     """Steps 3 and 4 - EMBED and STORE. Returns how many chunks were stored."""
-    chunks = load_and_chunk_pdf(pdf_path=pdf_path)
+    display_name = display_name or pdf_path.name
+    doc_id = uuid.uuid4().hex
+    chunks = load_and_chunk_pdf(pdf_path=pdf_path, doc_id=doc_id, display_name=display_name)
     print(f"Chunks created: {len(chunks)}")
     if not chunks:
         raise ValueError("No text found in this PDF.")
 
     store = get_vectorstore()
-    
-    #If this file was ingested before, remove the old chunks first (no duplicates).
-    existing = store.get(where={"source": pdf_path.name})
-    if existing["ids"]:
-        store.delete(ids=existing["ids"])
         
     store.add_documents(chunks) # embeds each chunk and saves it
-    return len(chunks)
+    return (doc_id, len(chunks))
      
 
 if __name__ == "__main__":
     pdf_path = Path(sys.argv[1])
     print(f"Reading {pdf_path} ...")
     
-    stored = ingest_pdf(pdf_path)
+    doc_id, chunk_count = ingest_pdf(pdf_path)
+    print(f"Document ID: {doc_id}")
+    print(f"Stored chunks: {chunk_count}")
     
     vectorstore = get_vectorstore()
 
     result = vectorstore.get()
-    print(f"id --> {result["ids"][0]}")
-    print(f"content --> {result["documents"][0]}")
-    print(f"metadata --> {result["metadatas"][0]}")
+    print(f"id --> {result['ids'][0]}")
+    print(f"content --> {result['documents'][0]}")
+    print(f"metadata --> {result['metadatas'][0]}")
     
     total = len(result["ids"])
-    print(f"\nStored {stored} chunks. Total chunks in database: {total}")
+    print(f"\nStored {chunk_count} chunks. Total chunks in database: {total}")
     
     
 

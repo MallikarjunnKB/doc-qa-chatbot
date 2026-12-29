@@ -17,3 +17,7 @@ class AskResponse(BaseModel):
     found: bool
     sources: list[SourceOut]
     
+class DocumentOut(BaseModel):
+    doc_id: str
+    name: str
+    chunks: int

@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 from app.core.schemas import Answer, Source
-from app.api.routes import ask as ask_route
+from app.api.routes import ask as ask_route, documents as document_route
+from dataclasses import replace
 
 from app.main import app
 
@@ -52,3 +53,56 @@ def test_unexpected_bug_is_not_reported_as_unavailable(monkeypatch):
     response = quiet_client.post("/api/v1/ask", json={"question": "Hello?"})
 
     assert response.status_code == 500
+    
+def test_upload_rejects_a_file_that_is_not_a_pdf():
+    response = client.post("/api/v1/documents", files={
+            "file": ("notes.pdf", b"just text", "application/pdf")
+        })
+    
+    assert response.status_code == 415
+
+def test_upload_rejects_a_file_over_the_limit(monkeypatch):
+    monkeypatch.setattr(document_route, "settings", replace(document_route.settings, max_upload_mb=0))
+    
+    response = client.post(
+        "/api/v1/documents",files={
+            "file": ("test.pdf", b"%PDF-sample content", "application/pdf")
+        }
+    )
+
+    assert response.status_code == 413
+
+
+def test_upload_returns_doc_id(monkeypatch):
+    monkeypatch.setattr(document_route, "ingest_pdf", lambda path, display_name=None: ("abc123", 5))
+    
+    response = client.post(
+        "/api/v1/documents",files={
+            "file": ("hospital.pdf", b"%PDF-sample content", "application/pdf")
+        }
+    )
+    assert response.status_code == 201
+    assert response.json()["doc_id"] == "abc123"
+    assert response.json()["name"] == "hospital.pdf"
+    assert response.json()["chunks"] == 5
+    
+def test_delete_unknown_document_returns_404(monkeypatch):
+    monkeypatch.setattr(document_route, "delete_document", lambda doc_id: 0)
+    
+    response = client.delete("/api/v1/documents/unknown123")
+
+    assert response.status_code == 404
+   
+def test_upload_returns_503_when_ollama_is_down(monkeypatch):
+    def broken(path, display_name=None):
+        raise ConnectionError("simulated secret detail")
+
+    monkeypatch.setattr(document_route, "ingest_pdf", broken)
+
+    response = client.post(
+        "/api/v1/documents",
+        files={"file": ("hospital.pdf", b"%PDF-sample", "application/pdf")},
+    )
+
+    assert response.status_code == 503
+    assert "simulated" not in response.text

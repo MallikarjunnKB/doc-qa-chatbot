@@ -7,7 +7,7 @@ from app.api.schemas import AskRequest, AskResponse, SourceOut
 
 router = APIRouter(prefix="/api/v1")
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)    
 
 @router.post("/ask", response_model=AskResponse)
 def ask(request: AskRequest) -> AskResponse:

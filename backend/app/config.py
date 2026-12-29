@@ -26,6 +26,7 @@ class Settings:
     data_dir: Path = BASE_DIR / "data"
     top_k: int = int(os.getenv("TOP_K", "4"))
     max_distance: float = float(os.getenv("MAX_DISTANCE", "99"))
+    max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "10"))
 
 
 # Create ONE shared Settings object. Other files do: from app.config import settings
