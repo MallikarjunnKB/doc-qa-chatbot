@@ -31,10 +31,10 @@ PROMPT = ChatPromptTemplate.from_messages(
     ]
 )
 
-def retrieve(question:str) -> list[tuple[Document,float]]:
+def retrieve(question:str, owner_id: str) -> list[tuple[Document,float]]:
     """Find the closest chunks, and drop any that are too far away."""
     store = get_vectorstore()
-    results = store.similarity_search_with_score(query=question,k=settings.top_k)
+    results = store.similarity_search_with_score(query=question,k=settings.top_k, filter={"owner_id": owner_id})
     
     output = []
     for doc, score in results:
@@ -73,9 +73,9 @@ def generate_answer(question: str, docs: list[Document]) -> str:
     result = rag_chain.invoke({"context":format_context(docs), "question": question})
     return result
     
-def answer_question(question: str) -> Answer:
+def answer_question(question: str, owner_id: str) -> Answer:
     """The whole RAG flow for one question."""
-    hits = retrieve(question)
+    hits = retrieve(question, owner_id)
     if not hits:
         return Answer(
             text = NOT_FOUND, 

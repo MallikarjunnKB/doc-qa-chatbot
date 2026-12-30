@@ -19,6 +19,8 @@ from app.core import graph
 
 REPORT_DIR = Path("reports")
 
+OWNER = "demo"
+
 
 @dataclass
 class Case:
@@ -56,7 +58,7 @@ def run_case(case: Case, answer_fn) -> dict:
 
     # 1. Search WITHOUT dropping anything, then mark each chunk as kept or dropped.
     found_chunks = get_vectorstore().similarity_search_with_score(
-        query=case.question, k=settings.top_k
+        query=case.question, k=settings.top_k, filter={"owner_id": OWNER}
     )
     chunks = [(doc, score, score <= settings.max_distance) for doc, score in found_chunks]
     best = min((score for _doc, score, _kept in chunks), default=None)
@@ -64,7 +66,7 @@ def run_case(case: Case, answer_fn) -> dict:
 
     # 2. Ask the real app (it applies the cut-off itself) and time it.
     started = time.perf_counter()
-    answer = answer_fn(case.question)
+    answer = answer_fn(case.question, OWNER)
     seconds = time.perf_counter() - started
 
     # 3. Judge the answer.
@@ -115,8 +117,9 @@ def build_report(results: list[dict], cutoff: float) -> str:
         case = r["case"]
         expected = "answer" if case.in_document else "not found"
         verdict = "PASS" if r["passed"] else "FAIL"
+        best = f"{r['best']:.3f}" if r["best"] is not None else "-"
         lines.append(
-            f"| {number} | {expected} | {case.question} | {r['best']:.3f} "
+            f"| {number} | {expected} | {case.question} | {best} "
             f"| {r['kept_count']} of {len(r['chunks'])} | {r['answer'].found} "
             f"| {verdict} | {r['seconds']:.1f} |"
         )
@@ -169,19 +172,28 @@ def build_comparison(all_results: dict[float, list[dict]]) -> str:
     ]
     for index, r in enumerate(first):
         cells = []
+        best = f"{r['best']:.3f}" if r["best"] is not None else "-"
+
         for c in cutoffs:
             item = all_results[c][index]
             verdict = "PASS" if item["passed"] else "FAIL"
             cells.append(f"{item['kept_count']} kept, found={item['answer'].found}, {verdict}")
+
         lines.append(
-            f"| {index + 1} | {r['case'].question} | {r['best']:.3f} | " + " | ".join(cells) + " |"
+            f"| {index + 1} | {r['case'].question} | {best} | " + " | ".join(cells) + " |"
         )
 
     totals = [f"{sum(1 for r in all_results[c] if r['passed'])} of {len(first)}" for c in cutoffs]
     lines.append("| | **Passed** | | " + " | ".join(totals) + " |")
 
-    answerable = [r["best"] for r in first if r["case"].in_document]
-    unanswerable = [r["best"] for r in first if not r["case"].in_document]
+    answerable = [
+        r["best"] for r in first
+        if r["case"].in_document and r["best"] is not None
+    ]
+    unanswerable = [
+        r["best"] for r in first
+        if not r["case"].in_document and r["best"] is not None
+    ]
     lines += [
         "",
         "## What the best distances say",
@@ -193,6 +205,10 @@ def build_comparison(all_results: dict[float, list[dict]]) -> str:
 
 
 def main() -> None:
+    if not get_vectorstore().get(where={"owner_id": OWNER})["ids"]:
+        print("No documents found for demo. Ingest a PDF as demo first.")
+        return
+    
     original = rag.settings
 
     # Check whether the user supplied --graph

@@ -23,11 +23,12 @@ class RagState(TypedDict):
    answer: str
    sources: list[Source]
    found: bool
+   owner_id: str
    
 
 def retrieve_node(state: RagState) -> dict:
     """Search for chunks and put them in the notebook."""
-    result = rag.retrieve(state['question'])
+    result = rag.retrieve(state['question'], state['owner_id'])
     return {"hits": result}
 
 
@@ -75,9 +76,9 @@ def build_graph():
 compiled_graph = build_graph()
 #print(compiled_graph.get_graph().draw_mermaid())
 
-def answer_with_graph(question: str) -> Answer:
+def answer_with_graph(question: str, owner_id: str) -> Answer:
     """Run the graph and return the same Answer box that answer_question returns."""
-    state = compiled_graph.invoke({"question": question})
+    state = compiled_graph.invoke({"question": question, "owner_id": owner_id})
     
     #print("GRAPH STATE:", state)
     #print("STATE KEYS:", state.keys())

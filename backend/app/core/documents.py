@@ -2,9 +2,9 @@
 
 from app.core.vectorstore import get_vectorstore
 
-def list_documents() -> list[dict]:
+def list_documents(owner_id: str) -> list[dict]:
     """One entry per document: {"doc_id", "name", "chunks"}, sorted by name."""
-    metadatas = get_vectorstore().get(include=["metadatas"])["metadatas"]
+    metadatas = get_vectorstore().get(where={"owner_id": owner_id}, include=["metadatas"])["metadatas"]
     documents = {}
     for meta in metadatas:
         if not meta:
@@ -24,10 +24,10 @@ def list_documents() -> list[dict]:
         documents[doc_id]["chunks"] += 1 # Increment for every chunk belonging to this PDF.
     return sorted(documents.values(),key= lambda s: s['name'].lower() )
                
-def delete_document(doc_id: str) -> int:
+def delete_document(doc_id: str, owner_id: str) -> int:
     """Delete every chunk of one document. Returns how many chunks were removed."""
     store = get_vectorstore()
-    ids = store.get(where={"doc_id": doc_id})["ids"] # the ids of chunks whose label doc_id matches
+    ids = store.get(where={"$and": [{"doc_id": doc_id}, {"owner_id": owner_id}]})["ids"] # the ids of chunks whose label doc_id matches
     if ids:
         store.delete(ids=ids)
     return len(ids) 

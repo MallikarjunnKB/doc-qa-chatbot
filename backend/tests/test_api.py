@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 from app.core.schemas import Answer, Source
 from app.api.routes import ask as ask_route, documents as document_route
+from app.core.ingestion import EmptyDocumentError
 from dataclasses import replace
 
 from app.main import app
@@ -16,7 +17,7 @@ def test_health_returns_ok():
 def test_ask_returns_answer_and_sources(monkeypatch):
     fake = Answer(text="No.", sources=[Source(file="h.pdf", page=10, section="FAQ")], found=True)
     
-    monkeypatch.setattr(ask_route, "answer_with_graph", lambda question: fake)
+    monkeypatch.setattr(ask_route, "answer_with_graph", lambda question, owner_id: fake)
     response = client.post("/api/v1/ask", json={"question": "Is smoking allowed?"})
     
     assert response.status_code == 200
@@ -33,7 +34,7 @@ def test_ask_rejects_empty_and_too_long_questions():
         
 
 def test_ask_returns_503_when_the_model_is_unreachable(monkeypatch):
-    def broken(question):
+    def broken(question, owner_id):
         raise ConnectionError("simulated secret detail")
 
     monkeypatch.setattr(ask_route, "answer_with_graph", broken)
@@ -44,7 +45,7 @@ def test_ask_returns_503_when_the_model_is_unreachable(monkeypatch):
     assert "simulated" not in response.text
     
 def test_unexpected_bug_is_not_reported_as_unavailable(monkeypatch):
-    def buggy(question):
+    def buggy(question, owner_id):
         raise ValueError("a real bug in our code")
 
     monkeypatch.setattr(ask_route, "answer_with_graph", buggy)
@@ -74,7 +75,7 @@ def test_upload_rejects_a_file_over_the_limit(monkeypatch):
 
 
 def test_upload_returns_doc_id(monkeypatch):
-    monkeypatch.setattr(document_route, "ingest_pdf", lambda path, display_name=None: ("abc123", 5))
+    monkeypatch.setattr(document_route, "ingest_pdf", lambda path, owner_id, display_name=None: ("abc123", 5))
     
     response = client.post(
         "/api/v1/documents",files={
@@ -87,14 +88,14 @@ def test_upload_returns_doc_id(monkeypatch):
     assert response.json()["chunks"] == 5
     
 def test_delete_unknown_document_returns_404(monkeypatch):
-    monkeypatch.setattr(document_route, "delete_document", lambda doc_id: 0)
+    monkeypatch.setattr(document_route, "delete_document", lambda doc_id, owner_id: 0)
     
     response = client.delete("/api/v1/documents/unknown123")
 
     assert response.status_code == 404
    
 def test_upload_returns_503_when_ollama_is_down(monkeypatch):
-    def broken(path, display_name=None):
+    def broken(path, owner_id, display_name=None):
         raise ConnectionError("simulated secret detail")
 
     monkeypatch.setattr(document_route, "ingest_pdf", broken)
@@ -106,3 +107,127 @@ def test_upload_returns_503_when_ollama_is_down(monkeypatch):
 
     assert response.status_code == 503
     assert "simulated" not in response.text
+    
+    
+def test_documents_route_passes_header_user_down(monkeypatch):
+    seen = {}
+
+    def fake_list(owner_id):
+        seen["owner"] = owner_id
+        return []
+
+    monkeypatch.setattr(document_route, "list_documents", fake_list)
+
+    client.get("/api/v1/documents", headers={"X-Demo-User": "alice"})
+
+    assert seen["owner"] == "alice"
+
+
+def test_documents_route_uses_demo_user_when_header_is_missing(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(document_route, "list_documents", lambda owner_id: seen.update(owner=owner_id) or [])
+
+    client.get("/api/v1/documents")
+
+    assert seen["owner"] == "demo"
+    
+def test_upload_returns_422_when_document_is_empty(monkeypatch):
+    def empty_document(path, owner_id, display_name=None):
+        raise EmptyDocumentError("No text found")
+
+    monkeypatch.setattr(document_route, "ingest_pdf", empty_document)
+
+    response = client.post(
+        "/api/v1/documents",
+        headers={"X-Demo-User": "test-user"},
+        files={
+            "file": ("empty.pdf", b"%PDF-sample", "application/pdf")
+        }
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "No readable text found"
+    
+def test_upload_unexpected_value_error_returns_500(monkeypatch):
+    def broken(path, owner_id, display_name=None):
+        raise ValueError("Unexpected ingestion bug")
+
+    monkeypatch.setattr(document_route, "ingest_pdf", broken)
+
+    quiet_client = TestClient(app, raise_server_exceptions=False)
+
+    response = quiet_client.post(
+        "/api/v1/documents",
+        headers={"X-Demo-User": "test-user"},
+        files={
+            "file": ("hospital.pdf", b"%PDF-sample", "application/pdf")
+        }
+    )
+
+    assert response.status_code == 500
+    
+# tests/test_api.py
+def test_ask_route_passes_header_user_down(monkeypatch):
+    seen = {}
+
+    def fake_answer(question, owner_id):
+        seen["owner"] = owner_id
+        return Answer(text="No.", sources=[Source(file="h.pdf", page=10, section="FAQ")], found=True)
+    
+    monkeypatch.setattr(ask_route, "answer_with_graph", fake_answer)
+    
+    response = client.post(
+        "/api/v1/ask",
+        json={"question": "What are the visiting hours?"},
+        headers={"X-Demo-User": "alice"},
+    )
+
+    assert response.status_code == 200
+    assert seen['owner'] == 'alice'
+
+
+def test_upload_route_passes_header_user_down(monkeypatch):
+    seen = {}
+
+    def fake_ingest(path, owner_id, display_name=None):
+        seen["owner"] = owner_id
+        return ("d1", 1)
+
+    monkeypatch.setattr(document_route, "ingest_pdf", fake_ingest)
+
+    response = client.post(
+        "/api/v1/documents",
+        headers={"X-Demo-User": "alice"},
+        files={
+            "file": ("hospital.pdf", b"%PDF-sample", "application/pdf")
+        },
+    )
+
+    assert response.status_code == 201
+    assert seen["owner"] == "alice"
+
+def test_cors_allows_the_frontend_origin():
+    response = client.options(
+        "/api/v1/ask",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-demo-user",
+        },
+    )
+    
+    assert response.status_code == 200
+    assert response.headers['access-control-allow-origin'] == "http://localhost:5173"
+
+
+def test_cors_blocks_an_unknown_origin():
+    response = client.options(
+        "/api/v1/ask",
+        headers={
+            "Origin": "http://evil.example",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-demo-user",
+        },
+    )
+
+    assert "access-control-allow-origin" not in response.headers

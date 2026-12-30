@@ -1,7 +1,7 @@
 """Central place for all settings. Other files import from here."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass,field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -27,6 +27,7 @@ class Settings:
     top_k: int = int(os.getenv("TOP_K", "4"))
     max_distance: float = float(os.getenv("MAX_DISTANCE", "99"))
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "10"))
+    cors_origins: list[str] = field(default_factory= lambda: [o.strip() for o in os.getenv("CORS_ORIGINS","").split(",") if o.strip()])
 
 
 # Create ONE shared Settings object. Other files do: from app.config import settings

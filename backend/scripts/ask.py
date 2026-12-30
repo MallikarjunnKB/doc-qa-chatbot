@@ -8,12 +8,12 @@ question = " ".join(sys.argv[1:]) or "What services does the hospital offer?"
 
 print(f"Question: {question}\n")
 
-hits = retrieve(question)
+hits = retrieve(question, "demo")
 for doc,score in hits:
     print(f"distance={score:.3f} | page {doc.metadata['page']}")
 
-#answer = answer_question(question)
-answer = answer_with_graph(question)
+#answer = answer_question(question, "demo")
+answer = answer_with_graph(question, "demo")
 print(f"\nAnswer--> {answer.text}\n\n")
 
 for source in answer.sources:
