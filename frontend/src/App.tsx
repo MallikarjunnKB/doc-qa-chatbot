@@ -1,24 +1,45 @@
-
 import { useEffect, useState } from "react";
-import { getHealth } from "./api/client";
+import { TopBar } from "./components/TopBar";
+import { DocumentPanel } from "./components/DocumentPanel";
+import { ChatPanel } from "./components/ChatPanel";
+import "./App.css";
 
 function App() {
-  const [apiStatus, setApiStatus] = useState("checking...");
+  const [isDocumentsOpen, setIsDocumentsOpen] = useState(false);
 
   useEffect(() => {
-    getHealth()
-      .then((data) => {
-        setApiStatus(data.status);
-      })
-      .catch(() => {
-        setApiStatus("error");
-      });
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsDocumentsOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   return (
-    <div>
-      <h1>Document Q&A Chatbot</h1>
-      <p>API: {apiStatus}</p>
+    <div className="app-shell">
+      <TopBar
+        onOpenDocuments={() => setIsDocumentsOpen(true)}
+      />
+
+      <main className={`app-content ${isDocumentsOpen ? "documents-open" : ""}`}>
+        {isDocumentsOpen && (
+          <button
+            type="button"
+            className="drawer-backdrop"
+            aria-label="Close documents panel"
+            onClick={() => setIsDocumentsOpen(false)}
+          />
+        )}
+
+        <DocumentPanel onClose={() => setIsDocumentsOpen(false)} />
+        <ChatPanel />
+      </main>
     </div>
   );
 }

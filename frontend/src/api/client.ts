@@ -1,12 +1,15 @@
 
-type HealthResponse = {
-  status: string;
-};
+import type { HealthResponse } from "./types";
+
+// Base URL of our FastAPI backend
+const API_URL = import.meta.env.VITE_API_URL;
+
+if (!API_URL) {
+  throw new Error("VITE_API_URL is missing. Check your .env file.");
+}
 
 export async function getHealth(): Promise<HealthResponse> {
-  const response = await fetch(
-    `${import.meta.env.VITE_API_URL}/health`
-  );
+  const response = await fetch(`${API_URL}/health`);
 
   if (!response.ok) {
     throw new Error(`API error: ${response.status}`);

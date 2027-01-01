@@ -1,0 +1,27 @@
+
+/* Light theme */
+:root {
+  color-scheme: light;
+
+  --bg: #f5f4ef;
+  --surface: #ffffff;
+  --border: #e5e3dc;
+  --text: #242321;
+  --muted: #777570;
+  --primary: #3568d4;
+  --accent: #e9edf7;
+  --radius: 12px;
+}
+
+/* Dark theme */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #171817;
+  --surface: #222321;
+  --border: #393a36;
+  --text: #f2f1ed;
+  --muted: #a5a49e;
+  --primary: #83a9ff;
+  --accent: #303b50;
+}
