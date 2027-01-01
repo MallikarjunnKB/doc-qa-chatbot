@@ -1,19 +1,21 @@
-# Status (updated 30 Dec 2026)
+# Status (updated 1 Jan 2027)
 
-**Right now:** Lesson 5 finished. A FastAPI backend with per-user isolation, clean errors, CORS and 37 tests.
-**Next step:** Lesson 6, Task 1: streaming the answer word by word.
+**Right now:** Lesson 6 finished. The answer streams word by word over SSE, errors arrive as an event, 47 tests pass.
+**Next step:** Lesson 7, Task 1: create the React app in `frontend/` and call /health from the browser.
 
 **Check it works (3 minutes):**
 1. `cd backend && source .venv/bin/activate`
 2. Open the Ollama app (`curl http://localhost:11434` should say "Ollama is running")
-3. `pytest`  (37 tests pass)
-4. `fastapi dev app/main.py`, then open http://127.0.0.1:8000/docs
-5. Upload a PDF, ask the smoking question, and confirm Bob (header X-Demo-User: bob) sees nothing of Alice's
-6. Optional: `python -m app.core.ingestion data/kaveri-hospital-handbook.pdf` (owner demo), then
-   `python -m scripts.calibrate 0.5 --graph`  (expect 15 of 15, compare with reports/baseline_graph.md)
+3. `pytest`  (47 tests pass)
+4. `fastapi dev app/main.py`, then in a second terminal:
+   `curl -N -X POST http://127.0.0.1:8000/api/v1/ask/stream -H "Content-Type: application/json" -d '{"question": "Is smoking allowed on the campus?"}'`
+   (expect word-by-word `token` events, then one `done` event)
+5. If the database is empty: `python -m app.core.ingestion data/kaveri-hospital-handbook.pdf`
+6. Optional: `python -m scripts.measure_stream`, `python -m scripts.calibrate 0.5 --graph` (expect 15 of 15)
 
 **Known problems:**
 - X-Demo-User is not security. Remove before any public deploy (real login in Project 2)
+- A closed tab may not stop the model immediately, and every open stream holds a worker thread
 - Sources include unrelated chunks (needs a reranker, Lesson 9)
 - Duplicate uploads waste top_k
 - 3B model is brittle: answers change with the chunks it sees

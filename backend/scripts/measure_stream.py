@@ -13,7 +13,7 @@ QUESTIONS = [
 ]
 
 # Warm up the model
-for _ in stream_answer(QUESTIONS[0], "demo"):
+for _ in stream_answer("What is the emergency phone number?", "demo"):
     pass
 
 # Benchmark each question

@@ -349,17 +349,61 @@ Input validation, clean errors, per-user isolation with `owner_id`, CORS for the
 
 ---
 
-## Lesson 6: Streaming (in progress)
 
-**What I am building**
-An endpoint that sends the answer word by word instead of all at once.
+## Lesson 6: Streaming answers (Jan 2027)
+
+
+**What I built**
+
+stream_answer() in core/graph.py: a generator that yields token events while the model writes, then exactly one done event with the full answer, the found flag and the sources.
+api/sse.py: turns those events into Server-Sent Events text.
+POST /api/v1/ask/stream: sends the answer word by word. Errors become an error event.
+scripts/measure_stream.py: time to first token versus total time.
+10 new tests (47 in total), none of them need Ollama.
 
 **What I understand now**
-- (fill in after Task 1)
+
+A generator gives values one at a time with yield, so the caller can use each one as soon as it is ready.
+graph.stream(..., stream_mode=["messages", "updates"], version="v2") yields parts while the graph runs. messages gives (token chunk, metadata) and the metadata says which node asked the model (langgraph_node). updates gives what each node returned when it finished.
+SSE is plain text over a normal HTTP response that stays open. A message is event: name, then data: {json}, then a blank line. The JSON is one line, so a newline inside a token cannot end the message early.
+The core yields plain Python dictionaries and knows nothing about SSE. The web layer formats them. The same core could feed a WebSocket or a Slack bot.
+The done event is the source of truth:
+when the cut-off stops the search there are ZERO tokens, so done.answer is the only place the text exists,
+the sources and the found flag are only known once the model has finished,
+if the client missed a token, it can replace its text with the complete answer.
+Validation (422) still happens before the stream starts, because FastAPI checks the body first.
+Once the first byte is sent the status is already 200. After that, failures must travel through the stream as an error event. Raising HTTPException inside the generator just breaks the connection (curl error 18). A client must treat a stream that ends without done as a failure.
+At the outer edge of a stream a catch-all is right, but never silently: log the full traceback and send a generic message. The specific ConnectionError gets a friendly message.
+Headers Cache-Control: no-cache and X-Accel-Buffering: no stop proxies from holding the stream back.
+SSE rather than WebSockets: one question in, one stream out, and plain HTTP works with CORS, auth headers, proxies and curl. WebSockets only when I need a real two-way channel (voice, a human interrupting an agent).
+The browser's built-in EventSource only supports GET, so the React app will read the stream with fetch and a stream reader, and send the question and X-Demo-User header with POST.
 
 **What broke, and what I changed**
-- (fill in as it happens)
 
+raise HTTPException(503) inside the generator gave curl: (18) transfer closed with outstanding read data. The error event had arrived, but the connection ended badly. Removed the raise, the error event is the report.
+Removing the node-name filter in stream_answer changed nothing today, because only one node calls the model. I keep it as a guard for the future: a rewrite-question or relevance-check node will call a model too, and its tokens must never reach the user.
+A malformed event (token without text) gives KeyError, an unknown type gives ValueError. Both fail loudly, which is better than sending garbage.
+The measurement looked too good (0.05s). My warm-up used the same question as the first benchmark question, and Ollama caches a prompt it has just seen. Use a different warm-up question and report a range.
+
+**Numbers I can quote (llama3.2 3B, Ollama, MacBook Air)**
+
+First token: about 0.5 to 0.8 s for a new question, as low as 0.05 s when Ollama has the prompt cached.
+Full answer: 0.8 to 1.6 s for 16 to 44 tokens.
+Off-topic question: 0.02 s, because the model is never called.
+47 tests pass.
+
+**Known limits**
+
+If the user closes the tab, the model may keep generating for a moment (wasted compute once it is on Bedrock).
+Every open stream holds one worker thread for its whole length, so many slow streams could block others.
+No output length cap yet (num_predict).
+An error in the middle of an answer leaves partial text on screen. The client must handle it.
+The /docs page cannot show a stream. Use curl -N.
+Idea for later: check that the model is reachable before starting the stream so a real 503 is possible.
+
+**Questions I still have**
+
+How does the React side read a POST stream and keep the UI smooth while tokens arrive?
 ---
 
 ## Template for the next lesson
@@ -411,3 +455,10 @@ An endpoint that sends the answer word by word instead of all at once.
 | Authorization | what you are allowed to touch |
 | CORS | the rule that decides which websites may read answers from my API |
 | Spy / fake | a pretend part used in a test that records what it was given |
+| Generator / yield | a function that hands back values one at a time instead of all at the end |
+| Token | a small piece of text the model writes at a time (a word or part of a word) |
+| Time to first token |	how long until the first piece of the answer appears |
+| SSE | Server-Sent Events: text messages over one open HTTP response |
+| stream_mode | which kind of updates graph.stream() should give (messages, updates) |
+| Preflight | the browser's OPTIONS request that asks "may I send this?" before a cross-origin call |
+| Prompt cache | the model server remembering work on a prompt it has just seen |
