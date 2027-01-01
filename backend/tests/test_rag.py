@@ -148,3 +148,15 @@ def test_answer_with_graph_passes_owner_id_to_retrieve(monkeypatch):
     graph.answer_with_graph("anything", "alice")
 
     assert seen["owner"] == "alice"
+    
+def test_stream_answer_joined_tokens_equal_the_final_answer(monkeypatch):
+    doc = make_doc("Smoking is not allowed.", "h.pdf", 10, "FAQ")
+    monkeypatch.setattr(rag, "retrieve", lambda question, owner_id: [(doc, 0.1)])
+    monkeypatch.setattr(rag, "get_llm", lambda: FakeListChatModel(responses=["No smoking here."]))
+
+    events = list(graph.stream_answer("Is smoking allowed?", "demo"))
+
+    tokens = [e["text"] for e in events if e["type"] == "token"]
+    done = events[-1]
+    assert done["type"] == "done"
+    assert "".join(tokens) == done["answer"] == "No smoking here."

@@ -14,6 +14,7 @@ from langgraph.graph import START, END, StateGraph
 from langchain_core.documents import Document
 from app.core.schemas import Source, Answer
 from app.core import rag
+from collections.abc import Iterator
 
 
 
@@ -92,4 +93,35 @@ def answer_with_graph(question: str, owner_id: str) -> Answer:
     
     return output
 
+
+def stream_answer(question: str, owner_id: str) -> Iterator[dict]:
+    """Yield token events  {"type": "token", "text": ...} , then one final done event {"type": "done", ...} ."""
+    final = {}     # collects what the finishing node returns
+
+
+    for part in compiled_graph.stream({"question": question, "owner_id": owner_id},
+                                      stream_mode=["messages","updates"], version="v2"):
+        if part["type"] == "messages":
+            message_chunk, metadata = part["data"]
+            if (metadata["langgraph_node"] == "generate_node" and message_chunk.content != ""):
+                yield {"type": "token", "text": message_chunk.content}
+        
+        elif part["type"] == "updates":
+            for node, update in part["data"].items():
+                if node in ("generate_node", "not_found_node"):
+                    final.update(update)
+                    
+    yield {
+        "type": "done",
+        "answer": final.get("answer", ""),
+        "found": final.get("found", False),
+        "sources": final.get("sources", []),
+    }
     
+    
+"""
+{"type": "token", "text": "No"}
+{"type": "token", "text": "."}
+{"type": "token", "text": " The"}
+{"type": "done", "answer": "No. The entire hospital...", "found": True, "sources": [...]}
+"""

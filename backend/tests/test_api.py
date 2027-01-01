@@ -1,3 +1,4 @@
+import json
 from fastapi.testclient import TestClient
 from app.core.schemas import Answer, Source
 from app.api.routes import ask as ask_route, documents as document_route
@@ -231,3 +232,98 @@ def test_cors_blocks_an_unknown_origin():
     )
 
     assert "access-control-allow-origin" not in response.headers
+    
+# sse 
+def fake_events():
+    yield {"type": "token", "text": "No"}
+    yield {"type": "token", "text": "."}
+    yield {"type": "done", "answer": "No.", "found": True,
+           "sources": [Source(file="h.pdf", page=10, section="FAQ")]}
+
+
+def test_stream_sends_tokens_then_done(monkeypatch):
+    monkeypatch.setattr(ask_route, "stream_answer", lambda question, owner_id: fake_events())
+
+    response = client.post("/api/v1/ask/stream", json={"question": "Is smoking allowed?"})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-cache"
+    assert response.text.count("event: token") == 2
+    assert "event: done" in response.text
+    
+def test_stream_rejects_an_empty_question(monkeypatch):
+    def should_not_run(question, owner_id):
+        raise AssertionError("stream_answer should not be called")
+
+    monkeypatch.setattr(ask_route, "stream_answer", should_not_run)
+
+    response = client.post(
+        "/api/v1/ask/stream",
+        json={"question": ""}
+    )
+
+    assert response.status_code == 422
+    
+def test_stream_sends_an_error_event_when_the_model_is_unreachable(monkeypatch):
+    def broken(question, owner_id):
+        raise ConnectionError("simulated secret detail")
+        yield
+
+    monkeypatch.setattr(ask_route, "stream_answer", broken)
+
+    response = client.post(
+        "/api/v1/ask/stream",
+        json={"question": "Is smoking allowed?"}
+    )
+
+    assert response.status_code == 200
+    assert "event: error" in response.text
+    assert "simulated" not in response.text
+    assert "event: done" not in response.text
+    
+def test_stream_sends_a_generic_error_for_unexpected_bugs(monkeypatch):
+    def broken(question, owner_id):
+        raise ValueError("a real bug")
+        yield
+
+    monkeypatch.setattr(ask_route, "stream_answer", broken)
+
+    response = client.post(
+        "/api/v1/ask/stream",
+        json={"question": "Is smoking allowed?"}
+    )
+
+    assert response.status_code == 200
+    assert "event: error" in response.text
+    assert "Something went wrong." in response.text
+    assert "a real bug" not in response.text
+    assert "event: done" not in response.text
+    
+def test_stream_passes_header_user_down(monkeypatch):
+    captured = {}
+
+    def fake_stream_answer(question, owner_id):
+        captured["owner_id"] = owner_id
+
+        yield {
+            "type": "done",
+            "answer": "No.",
+            "found": True,
+            "sources": [],
+        }
+
+    monkeypatch.setattr(
+        ask_route,
+        "stream_answer",
+        fake_stream_answer
+    )
+
+    response = client.post(
+        "/api/v1/ask/stream",
+        json={"question": "Is smoking allowed?"},
+        headers={"X-Demo-User": "alice"}
+    )
+
+    assert response.status_code == 200
+    assert captured["owner_id"] == "alice"

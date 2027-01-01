@@ -3,7 +3,7 @@
 from app.core.vectorstore import get_vectorstore
 
 def list_documents(owner_id: str) -> list[dict]:
-    """One entry per document: {"doc_id", "name", "chunks"}, sorted by name."""
+    """One entry per document of mentioned user: {"doc_id", "name", "chunks"}, sorted by name."""
     metadatas = get_vectorstore().get(where={"owner_id": owner_id}, include=["metadatas"])["metadatas"]
     documents = {}
     for meta in metadatas:
@@ -25,9 +25,9 @@ def list_documents(owner_id: str) -> list[dict]:
     return sorted(documents.values(),key= lambda s: s['name'].lower() )
                
 def delete_document(doc_id: str, owner_id: str) -> int:
-    """Delete every chunk of one document. Returns how many chunks were removed."""
+    """Delete every chunk of one document of mentioned user. Returns how many chunks were removed."""
     store = get_vectorstore()
-    ids = store.get(where={"$and": [{"doc_id": doc_id}, {"owner_id": owner_id}]})["ids"] # the ids of chunks whose label doc_id matches
+    ids = store.get(where={"$and": [{"doc_id": doc_id}, {"owner_id": owner_id}]})["ids"] # the ids of chunks whose label doc_id and user_id matches
     if ids:
         store.delete(ids=ids)
     return len(ids) 

@@ -5,5 +5,5 @@ langchain-docling
 docling
 python-dotenv
 
-langgraph
+langgraph>=1.1
 fastapi[standard]
