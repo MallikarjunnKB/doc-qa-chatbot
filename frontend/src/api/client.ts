@@ -1,5 +1,5 @@
 
-import type { HealthResponse } from "./types";
+import type { DocumentItem, HealthResponse } from "./types";
 
 // Base URL of our FastAPI backend
 const API_URL = import.meta.env.VITE_API_URL;
@@ -16,4 +16,18 @@ export async function getHealth(): Promise<HealthResponse> {
   }
 
   return response.json() as Promise<HealthResponse>;
+}
+
+export async function listDocuments(userId: string): Promise<DocumentItem[]> {
+  const response = await fetch(`${API_URL}/api/v1/documents`, {
+    headers: {
+      "X-Demo-User": userId
+    }
+  })
+
+  if (!response.ok) {
+    throw new Error(`API error: ${response.status}`)
+  }
+
+  return response.json() as Promise<DocumentItem[]>
 }
