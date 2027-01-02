@@ -1,5 +1,5 @@
 
-import { useUser } from "../user/UserContext";
+import { useUser } from "./useUser";
 import { USERS, USER_LABELS, isUserId } from "../user/types";
 
 export function UserSwitcher() {

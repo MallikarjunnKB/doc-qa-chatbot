@@ -40,7 +40,7 @@ def clean_metadata(chunk: Document, file_name: str, doc_id: str, owner_id: str) 
 
 def load_and_chunk_pdf(pdf_path: Path, doc_id: str, display_name: str, owner_id: str) -> list[Document]:
     """Steps 1 and 2 - LOAD and SPLIT: Docling reads the PDF and returns ready-made chunks."""
-    print(f"pdf_path {pdf_path}")
+    #print(f"pdf_path {pdf_path}")
     loader = DoclingLoader(
         file_path=str(pdf_path),
         export_type=ExportType.DOC_CHUNKS,

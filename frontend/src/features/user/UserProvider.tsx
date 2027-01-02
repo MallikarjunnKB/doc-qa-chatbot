@@ -1,11 +1,9 @@
 
-import { createContext, useContext, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
+import { UserContext } from "./UserContext";
 
 import type { UserContextValue, UserId } from "./types";
-
-// 1. Create the context
-const UserContext = createContext<UserContextValue | undefined>(undefined);
 
 // 2. Define the provider props
 type UserProviderProps = {
@@ -26,15 +24,4 @@ export function UserProvider({ children }: UserProviderProps) {
       {children}
     </UserContext.Provider>
   );
-}
-
-// 4. Create a custom hook
-export function useUser(): UserContextValue {
-  const context = useContext(UserContext);
-
-  if (!context) {
-    throw new Error("useUser must be used within UserProvider");
-  }
-
-  return context;
 }

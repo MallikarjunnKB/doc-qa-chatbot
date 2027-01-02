@@ -1,10 +1,7 @@
-import { ThemeToggle } from "./ThemeToggle";
-import { UserSwitcher } from "./UserSwitcher";
+import { ThemeToggle } from "../features/theme/ThemeToggle";
+import { UserSwitcher } from "../features/user/UserSwitcher";
 import { FileText } from "lucide-react";
-
-type TopBarProps = {
-    onOpenDocuments: () => void;
-};
+import type { TopBarProps } from "./types";
 
 export function TopBar({ onOpenDocuments }: TopBarProps) {
     return (

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { TopBar } from "./components/TopBar";
-import { DocumentPanel } from "./components/DocumentPanel";
-import { ChatPanel } from "./components/ChatPanel";
+import { TopBar } from "./layout/TopBar";
+import { DocumentPanel } from "./features/documents/DocumentPanel";
+import { ChatPanel } from "./features/chat/ChatPanel";
 import "./App.css";
 
 function App() {

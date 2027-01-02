@@ -3,9 +3,8 @@ import { createRoot } from 'react-dom/client'
 import "./styles/tokens.css";
 import "./index.css";
 import App from './App.tsx'
-import { UserProvider } from "./user/UserContext";
-import { ThemeProvider } from "./theme/ThemeContext.tsx";
-
+import { UserProvider } from "./features/user/UserProvider";
+import { ThemeProvider } from "./features/theme/ThemeProvider";
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -14,5 +13,5 @@ createRoot(document.getElementById('root')!).render(
         <App />
       </UserProvider>
     </ThemeProvider>
-  </StrictMode>,
+  </StrictMode>
 )
